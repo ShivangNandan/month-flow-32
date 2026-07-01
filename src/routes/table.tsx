@@ -15,19 +15,24 @@ import { Search, Copy, StickyNote, ChevronDown } from "lucide-react";
 
 export const Route = createFileRoute("/table")({ component: TablePage });
 
+import { useEffect, useRef } from "react";
+
 function NumCell({ value, onChange }: { value: number; onChange: (n: number) => void }) {
   const [v, setV] = useState<string>(value ? String(value) : "");
-  // keep local in sync when external changes
-  const displayed = document.activeElement?.getAttribute("data-num-cell") === undefined ? v : v;
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (document.activeElement !== ref.current) {
+      setV(value ? String(value) : "");
+    }
+  }, [value]);
   return (
     <input
-      data-num-cell
+      ref={ref}
       inputMode="decimal"
       type="number"
-      value={displayed}
+      value={v}
       onChange={(e) => setV(e.target.value)}
       onBlur={() => { const n = Number(v) || 0; if (n !== value) onChange(n); }}
-      onFocus={() => setV(value ? String(value) : "")}
       className="num-input num-input-focus text-sm"
       placeholder="0"
     />
