@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { CATEGORIES, MONTHS, store, useYear, type Month } from "@/lib/expense-store";
 import { fmtINR, rowSavings, rowSavingsPct, rowTotal, yearTotals, highestExpenseMonth } from "@/lib/expense-utils";
@@ -7,13 +7,12 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import {
-  Collapsible, CollapsibleContent, CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import { Textarea } from "@/components/ui/textarea";
-import { Search, Copy, StickyNote, ChevronDown } from "lucide-react";
+import { Search, Copy, StickyNote } from "lucide-react";
 
 export const Route = createFileRoute("/table")({ component: TablePage });
+
+
 
 import { useEffect, useRef } from "react";
 
