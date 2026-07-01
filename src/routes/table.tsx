@@ -14,8 +14,6 @@ export const Route = createFileRoute("/table")({ component: TablePage });
 
 
 
-import { useEffect, useRef } from "react";
-
 function NumCell({ value, onChange }: { value: number; onChange: (n: number) => void }) {
   const [v, setV] = useState<string>(value ? String(value) : "");
   const ref = useRef<HTMLInputElement>(null);
