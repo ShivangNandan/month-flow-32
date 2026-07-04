@@ -12,6 +12,8 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
+import { AuthProvider } from "@/features/auth";
+import { ProtectedRoute } from "@/features/auth/routes/ProtectedRoute";
 
 function NotFoundComponent() {
   return (
@@ -79,16 +81,26 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Monthly Expense Tracker" },
-      { name: "description", content: "A modern, private, offline-first monthly expense tracker with charts, analytics, and export." },
+      {
+        name: "description",
+        content:
+          "A modern, private, offline-first monthly expense tracker with charts, analytics, and export.",
+      },
       { property: "og:title", content: "Monthly Expense Tracker" },
-      { property: "og:description", content: "Track income, expenses, and savings with beautiful charts." },
+      {
+        property: "og:description",
+        content: "Track income, expenses, and savings with beautiful charts.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap",
+      },
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
     ],
@@ -118,7 +130,11 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <Outlet />
+      <AuthProvider>
+        <ProtectedRoute>
+          <Outlet />
+        </ProtectedRoute>
+      </AuthProvider>
       <Toaster position="bottom-right" richColors closeButton />
     </QueryClientProvider>
   );

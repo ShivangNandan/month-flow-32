@@ -1,17 +1,40 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
-import { Moon, Sun, LayoutDashboard, Table2, PieChart, BarChart3, Undo2, RotateCcw, Download, FileText, Printer } from "lucide-react";
+import {
+  Moon,
+  Sun,
+  LayoutDashboard,
+  Table2,
+  PieChart,
+  BarChart3,
+  Undo2,
+  RotateCcw,
+  Download,
+  FileText,
+  Printer,
+  LogOut,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { store } from "@/lib/expense-store";
 import { exportExcel, exportPDF, printReport } from "@/lib/expense-export";
 import { toast } from "sonner";
+import { useAuth } from "@/features/auth";
 import {
-  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import {
-  AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogHeader,
-  AlertDialogTitle, AlertDialogDescription, AlertDialogFooter,
-  AlertDialogCancel, AlertDialogAction,
+  AlertDialog,
+  AlertDialogTrigger,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+  AlertDialogAction,
 } from "@/components/ui/alert-dialog";
 
 const nav = [
@@ -23,10 +46,14 @@ const nav = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [dark, setDark] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const navigate = useNavigate();
+  const { signOut } = useAuth();
 
   useEffect(() => {
     const stored = localStorage.getItem("theme");
-    const isDark = stored === "dark" || (!stored && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    const isDark =
+      stored === "dark" || (!stored && window.matchMedia("(prefers-color-scheme: dark)").matches);
     setDark(isDark);
     document.documentElement.classList.toggle("dark", isDark);
   }, []);
@@ -36,6 +63,20 @@ export function AppShell({ children }: { children: ReactNode }) {
     setDark(next);
     document.documentElement.classList.toggle("dark", next);
     localStorage.setItem("theme", next ? "dark" : "light");
+  };
+
+  const handleSignOut = async () => {
+    setIsSigningOut(true);
+    const result = await signOut();
+    setIsSigningOut(false);
+
+    if (!result.ok) {
+      toast.error(result.error.message);
+      return;
+    }
+
+    toast.success("Signed out");
+    void navigate({ to: "/login" });
   };
 
   return (
@@ -56,7 +97,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                 to={n.to}
                 activeOptions={{ exact: true }}
                 activeProps={{ className: "bg-secondary text-foreground" }}
-                inactiveProps={{ className: "text-muted-foreground hover:text-foreground hover:bg-secondary/60" }}
+                inactiveProps={{
+                  className: "text-muted-foreground hover:text-foreground hover:bg-secondary/60",
+                }}
                 className="px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
               >
                 <n.icon className="size-4" />
@@ -69,8 +112,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           <div className="flex items-center gap-1">
             <Button
-              variant="ghost" size="sm"
-              onClick={() => { if (store.undo()) toast.success("Undone"); else toast.info("Nothing to undo"); }}
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                if (store.undo()) toast.success("Undone");
+                else toast.info("Nothing to undo");
+              }}
               title="Undo"
             >
               <Undo2 className="size-4" />
@@ -83,10 +130,20 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => { exportExcel(store.get()); toast.success("Excel exported"); }}>
+                <DropdownMenuItem
+                  onClick={() => {
+                    exportExcel(store.get());
+                    toast.success("Excel exported");
+                  }}
+                >
                   <Download className="size-4 mr-2" /> Export Excel
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => { exportPDF(store.get()); toast.success("PDF exported"); }}>
+                <DropdownMenuItem
+                  onClick={() => {
+                    exportPDF(store.get());
+                    toast.success("PDF exported");
+                  }}
+                >
                   <FileText className="size-4 mr-2" /> Export PDF
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={printReport}>
@@ -110,7 +167,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => { store.reset(); toast.success("Year reset"); }}>
+                  <AlertDialogAction
+                    onClick={() => {
+                      store.reset();
+                      toast.success("Year reset");
+                    }}
+                  >
                     Reset
                   </AlertDialogAction>
                 </AlertDialogFooter>
@@ -119,6 +181,16 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <Button variant="ghost" size="sm" onClick={toggleDark} title="Toggle theme">
               {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleSignOut}
+              disabled={isSigningOut}
+              title="Log out"
+            >
+              <LogOut className="size-4" />
             </Button>
           </div>
         </div>
@@ -141,9 +213,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
       </header>
 
-      <main className="mx-auto max-w-[1400px] px-4 sm:px-6 py-6 animate-fade-in">
-        {children}
-      </main>
+      <main className="mx-auto max-w-[1400px] px-4 sm:px-6 py-6 animate-fade-in">{children}</main>
     </div>
   );
 }
