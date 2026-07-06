@@ -14,6 +14,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/features/auth";
 import { ProtectedRoute } from "@/features/auth/routes/ProtectedRoute";
+import { TransactionStoreBridge } from "@/features/transactions";
 
 function NotFoundComponent() {
   return (
@@ -132,7 +133,9 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <ProtectedRoute>
-          <Outlet />
+          <TransactionStoreBridge>
+            <Outlet />
+          </TransactionStoreBridge>
         </ProtectedRoute>
       </AuthProvider>
       <Toaster position="bottom-right" richColors closeButton />

@@ -3,7 +3,12 @@ import type { ReactNode } from "react";
 
 import { useAuth } from "../hooks/useAuth";
 
-const PUBLIC_AUTH_PATHS = new Set(["/login", "/signup", "/forgot-password", "/reset-password"]);
+const PUBLIC_AUTH_PATHS = new Set([
+  "/login",
+  "/signup",
+  "/forgot-password",
+  "/reset-password",
+]);
 
 function AuthLoadingScreen() {
   return (
@@ -36,7 +41,7 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
 
   if (
     isAuthenticated &&
-    (pathname === "/login" || pathname === "/signup" || pathname === "/forgot-password")
+    (pathname === "/login" || pathname === "/signup" || pathname === "/forgot-password" || pathname === "/reset-password")
   ) {
     return <Navigate to="/" replace />;
   }
