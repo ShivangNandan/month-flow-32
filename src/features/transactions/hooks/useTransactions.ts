@@ -4,19 +4,28 @@ import { useAuth } from "@/features/auth";
 
 import { transactionService } from "../services/transaction.service";
 import type {
-    CreateTransactionInput,
-    DeleteTransactionInput,
-    Transaction,
-    TransactionEditorInput,
-    TransactionFilters,
-    UpdateTransactionInput,
+  CreateTransactionInput,
+  DeleteTransactionInput,
+  Transaction,
+  TransactionEditorInput,
+  TransactionFilters,
+  UpdateTransactionInput,
 } from "../types/transaction.types";
+
+import { invalidateTransactionQueries } from "@/lib/query-invalidation";
 
 export const transactionKeys = {
   all: ["transactions"] as const,
-  list: (userId: string, filters: TransactionFilters = {}) =>
+
+  lists: () =>
+    [...transactionKeys.all, "list"] as const,
+
+  list: (
+    userId: string,
+    filters: TransactionFilters = {},
+  ) =>
     [
-      ...transactionKeys.all,
+      ...transactionKeys.lists(),
       userId,
       filters.dateFrom ?? null,
       filters.dateTo ?? null,
@@ -44,8 +53,8 @@ export function useTransactions(filters: TransactionFilters = {}) {
 }
 
 /**
- * Creates a transaction with optimistic cache updates.
- * Allowed callers: React UI/bridge components.
+ * Creates a new transaction.
+ * Allowed callers: React UI components.
  * Do not call from repositories, services, or non-React modules.
  */
 export function useCreateTransaction() {
@@ -53,23 +62,37 @@ export function useCreateTransaction() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (input: Omit<CreateTransactionInput, "userId">) => {
-      if (!user) throw new Error("You must be signed in to create transactions.");
-      const result = await transactionService.createTransaction({ ...input, userId: user.id });
-      if (!result.ok) throw new Error(result.error.message);
+    mutationFn: async (
+      input: Omit<CreateTransactionInput, "userId">,
+    ) => {
+      if (!user) {
+        throw new Error(
+          "You must be signed in to create transactions.",
+        );
+      }
+
+      const result =
+        await transactionService.createTransaction({
+          ...input,
+          userId: user.id,
+        });
+
+      if (!result.ok) {
+        throw new Error(result.error.message);
+      }
+
       return result.data;
     },
-    onSuccess: (transaction) => {
-      queryClient.setQueriesData<Transaction[]>({ queryKey: transactionKeys.all }, (current) =>
-        current ? [...current, transaction] : current,
-      );
+
+    onSuccess: async () => {
+      await invalidateTransactionQueries(queryClient);
     },
   });
 }
 
 /**
- * Updates a transaction with optimistic cache replacement.
- * Allowed callers: React UI/bridge components.
+ * Updates an existing transaction.
+ * Allowed callers: React UI components.
  * Do not call from repositories, services, or non-React modules.
  */
 export function useUpdateTransaction() {
@@ -77,18 +100,30 @@ export function useUpdateTransaction() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (input: Omit<UpdateTransactionInput, "userId">) => {
-      if (!user) throw new Error("You must be signed in to update transactions.");
-      const result = await transactionService.updateTransaction({ ...input, userId: user.id });
-      if (!result.ok) throw new Error(result.error.message);
+    mutationFn: async (
+      input: Omit<UpdateTransactionInput, "userId">,
+    ) => {
+      if (!user) {
+        throw new Error(
+          "You must be signed in to update transactions.",
+        );
+      }
+
+      const result =
+        await transactionService.updateTransaction({
+          ...input,
+          userId: user.id,
+        });
+
+      if (!result.ok) {
+        throw new Error(result.error.message);
+      }
+
       return result.data;
     },
-    onSuccess: (transaction) => {
-      queryClient.setQueriesData<Transaction[]>(
-        { queryKey: transactionKeys.all },
-        (current) =>
-          current?.map((item) => (item.id === transaction.id ? transaction : item)) ?? current,
-      );
+
+    onSuccess: async () => {
+      await invalidateTransactionQueries(queryClient);
     },
   });
 }
@@ -103,55 +138,95 @@ export function useSaveEditorTransaction() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (input: Omit<TransactionEditorInput, "userId">) => {
-      if (!user) throw new Error("You must be signed in to save transactions.");
-      const result = await transactionService.saveEditorTransaction({ ...input, userId: user.id });
-      if (!result.ok) throw new Error(result.error.message);
+    mutationFn: async (
+      input: Omit<TransactionEditorInput, "userId">,
+    ) => {
+      if (!user) {
+        throw new Error("You must be signed in.");
+      }
+
+      const createPayload = {
+        userId: user.id,
+        categoryId: input.categoryId,
+        paymentMethodId: null,
+        amount: Number(input.amount),
+        date: input.date,
+        merchant: input.merchant ?? "",
+        notes: input.notes ?? "",
+        description: "",
+        source: "manual" as const,
+        type:
+          input.categoryId === "__income"
+            ? "income"
+            : "expense",
+      };
+
+      const updatePayload = {
+        id: input.id!,
+        userId: user.id,
+        categoryId: input.categoryId,
+        paymentMethodId: null,
+        amount: Number(input.amount),
+        date: input.date,
+        merchant: input.merchant ?? "",
+        notes: input.notes ?? "",
+        description: "",
+        type:
+          input.categoryId === "__income"
+            ? "income"
+            : "expense",
+      };
+
+      const result = input.id
+        ? await transactionService.updateTransaction(updatePayload)
+        : await transactionService.createTransaction(createPayload);
+
+      if (!result.ok) {
+        throw new Error(result.error.message);
+      }
+
       return result.data;
     },
-    onSuccess: (transaction) => {
-      queryClient.setQueriesData<Transaction[]>({ queryKey: transactionKeys.all }, (current) => {
-        if (!current) return current;
-        const exists = current.some((item) => item.id === transaction.id);
-        return exists
-          ? current.map((item) => (item.id === transaction.id ? transaction : item))
-          : [...current, transaction];
-      });
-      void queryClient.invalidateQueries({ queryKey: transactionKeys.all });
+
+    onSuccess: async () => {
+      await invalidateTransactionQueries(queryClient);
     },
   });
 }
+  /**
+   * Soft-deletes a transaction with optimistic cache removal.
+   * Allowed callers: React UI/bridge components.
+   * Do not call from repositories, services, or non-React modules.
+   */
+  export function useDeleteTransaction() {
+    const { user } = useAuth();
+    const queryClient = useQueryClient();
 
-/**
- * Soft-deletes a transaction with optimistic cache removal.
- * Allowed callers: React UI/bridge components.
- * Do not call from repositories, services, or non-React modules.
- */
-export function useDeleteTransaction() {
-  const { user } = useAuth();
-  const queryClient = useQueryClient();
+    return useMutation({
+      mutationFn: async (input: Omit<DeleteTransactionInput, "userId">) => {
+        if (!user) throw new Error("You must be signed in to delete transactions.");
+        const result = await transactionService.deleteTransaction({ ...input, userId: user.id });
+        if (!result.ok) throw new Error(result.error.message);
+      },
+      onMutate: async (input) => {
+        await queryClient.cancelQueries({ queryKey: transactionKeys.all });
+        const previous = queryClient.getQueriesData<Transaction[]>({ queryKey: transactionKeys.all });
 
-  return useMutation({
-    mutationFn: async (input: Omit<DeleteTransactionInput, "userId">) => {
-      if (!user) throw new Error("You must be signed in to delete transactions.");
-      const result = await transactionService.deleteTransaction({ ...input, userId: user.id });
-      if (!result.ok) throw new Error(result.error.message);
-    },
-    onMutate: async (input) => {
-      await queryClient.cancelQueries({ queryKey: transactionKeys.all });
-      const previous = queryClient.getQueriesData<Transaction[]>({ queryKey: transactionKeys.all });
+        queryClient.setQueriesData<Transaction[]>(
+          { queryKey: transactionKeys.all },
+          (current) => current?.filter((transaction) => transaction.id !== input.id) ?? current,
+        );
 
-      queryClient.setQueriesData<Transaction[]>(
-        { queryKey: transactionKeys.all },
-        (current) => current?.filter((transaction) => transaction.id !== input.id) ?? current,
-      );
+        return { previous };
+      },
+      onError: (_error, _input, context) => {
+        for (const [queryKey, data] of context?.previous ?? []) {
+          queryClient.setQueryData(queryKey, data);
+        }
+      },
+      onSuccess: async () => {
+        await invalidateTransactionQueries(queryClient);
+      },
+    });
+  }
 
-      return { previous };
-    },
-    onError: (_error, _input, context) => {
-      for (const [queryKey, data] of context?.previous ?? []) {
-        queryClient.setQueryData(queryKey, data);
-      }
-    },
-  });
-}

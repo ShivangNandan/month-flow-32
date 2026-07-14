@@ -7,52 +7,230 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { TransactionLedger, useTransactionInsights } from "@/features/transactions";
-import { CATEGORIES, MONTHS, store, useYear, type Month } from "@/lib/expense-store";
-import {
-    fmtINR,
-    highestExpenseMonth,
-    rowSavings,
-    rowSavingsPct,
-    rowTotal,
-    yearTotals,
-} from "@/lib/expense-utils";
+// import { CATEGORIES, MONTHS, store, useYear, type Month } from "@/lib/expense-store";
+// import {
+//     fmtINR,
+//     highestExpenseMonth,
+//     rowSavings,
+//     rowSavingsPct,
+//     rowTotal,
+//     yearTotals,a
+// } from "@/lib/expense-utils";
+
+import { MONTHS } from "@/lib/constants/calendar";
+
+import { useCategories } from "@/features/categories";
+
+
 import { createFileRoute } from "@tanstack/react-router";
 import { Copy, Search, StickyNote, Table2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { fmtINR } from "@/lib/currency";
+
+import { useAuth } from "@/features/auth";
+import { transactionService } from "@/features/transactions/services/transaction.service";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { endOfMonth, format, startOfMonth } from "date-fns";
+import type { Category } from "@/features/categories/types/category.types";
+
 export const Route = createFileRoute("/table")({ component: TablePage });
 
-function NumCell({ value, onChange }: { value: number; onChange: (n: number) => void }) {
-  const [v, setV] = useState<string>(value ? String(value) : "");
+// Replace NumCell with this version
+
+function NumCell({
+  value,
+  onCommit,
+}: {
+  value: number;
+  onCommit: (value: number) => Promise<void> | void;
+}) {
+  const [text, setText] = useState(value ? String(value) : "");
+  const [saving, setSaving] = useState(false);
+
   const ref = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
     if (document.activeElement !== ref.current) {
-      setV(value ? String(value) : "");
+      setText(value ? String(value) : "");
     }
   }, [value]);
+
+  async function commit() {
+    const next = Number(text) || 0;
+
+    if (next === value) return;
+
+    setSaving(true);
+
+    try {
+      await onCommit(next);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <input
       ref={ref}
-      inputMode="decimal"
       type="number"
-      value={v}
-      onChange={(e) => setV(e.target.value)}
-      onBlur={() => {
-        const n = Number(v) || 0;
-        if (n !== value) onChange(n);
-      }}
-      className="num-input num-input-focus text-sm"
+      inputMode="decimal"
+      value={text}
+      disabled={saving}
       placeholder="0"
+      className="num-input num-input-focus text-sm"
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          void commit();
+        }
+      }}
     />
   );
 }
 
 function TablePage() {
-  const year = useYear();
-  const { insights } = useTransactionInsights();
+  // Inside TablePage()
+
+  const queryClient = useQueryClient();
+
+  const { user } = useAuth();
+
+  const saveCellMutation = useMutation({
+    mutationFn: transactionService.replaceSummaryCell,
+
+    onSuccess: () => {
+      queryClient.invalidateQueries();
+    },
+  });
+
+  const saveNotesMutation = useMutation({
+    mutationFn: transactionService.updateMonthNotes,
+
+    onSuccess: () => {
+      queryClient.invalidateQueries();
+    },
+  });
+
+  function monthRange(month: string) {
+    const date = new Date(`${month} 1`);
+
+    return {
+      from: format(startOfMonth(date), "yyyy-MM-dd"),
+      to: format(endOfMonth(date), "yyyy-MM-dd"),
+    };
+  }
+
+  async function updateIncome(
+    month: string,
+    amount: number,
+  ) {
+    if (!user) return;
+
+    const { from, to } = monthRange(month);
+
+    const incomeCategory =
+      categories.find((c) => c.type === "income");
+
+    if (!incomeCategory) return;
+
+    await saveCellMutation.mutateAsync({
+      userId: user.id,
+      dateFrom: from,
+      dateTo: to,
+      amount,
+      type: "income",
+      categoryId: incomeCategory.id,
+    });
+  }
+
+  async function updateCategory(
+    month: string,
+    categoryId: string,
+    amount: number,
+  ) {
+    if (!user) return;
+
+    const { from, to } = monthRange(month);
+
+    await saveCellMutation.mutateAsync({
+      userId: user.id,
+      dateFrom: from,
+      dateTo: to,
+      amount,
+      type: "expense",
+      categoryId,
+    });
+  }
+
+  async function updateNotes(
+    month: string,
+    notes: string,
+  ) {
+    if (!user) return;
+
+    const { from, to } = monthRange(month);
+
+    await saveNotesMutation.mutateAsync({
+      userId: user.id,
+      dateFrom: from,
+      dateTo: to,
+      notes,
+    });
+  }
+
+  const { data: categories = [] } = useCategories();
+
+  const {
+    insights,
+    monthlySummary,
+  } = useTransactionInsights();
+
   const [query, setQuery] = useState("");
-  const t = useMemo(() => yearTotals(year), [year]);
-  const hi = highestExpenseMonth(year);
+  const t = useMemo(() => {
+    const income = Object.values(monthlySummary).reduce(
+      (sum, row) => sum + row.income,
+      0,
+    );
+
+    const expenses = Object.values(monthlySummary).reduce(
+      (sum, row) => sum + row.totalExpenses,
+      0,
+    );
+
+    const savings = income - expenses;
+
+    const pct =
+      income === 0
+        ? 0
+        : (savings / income) * 100;
+
+    const byCategory: Record<string, number> = {};
+
+    categories.forEach((category) => {
+      byCategory[category.id] = 0;
+
+    });
+
+    Object.values(monthlySummary).forEach((row) => {
+      Object.entries(row.categories).forEach(([id, amount]) => {
+        byCategory[id] =
+          (byCategory[id] ?? 0) +
+          Number(amount);
+      });
+    });
+    return {
+      income,
+      expenses,
+      savings,
+      pct,
+      byCategory,
+    };
+  }, [monthlySummary, categories]);
+
+  const hi = insights.highestExpense;
+
   const hasTransactions = insights.transactionCount > 0;
 
   const filteredMonths = MONTHS.filter((m) => m.toLowerCase().includes(query.toLowerCase()));
@@ -97,89 +275,148 @@ function TablePage() {
 
       <Card className="card-elevated overflow-hidden">
         <div className="hidden sm:block">
-          <div className="w-full overflow-x-auto overflow-y-auto max-h-[60vh] overscroll-contain">
-            <table className="min-w-[2200px] table-fixed border-collapse w-full text-sm">
-              <colgroup>
-                <col className="w-[200px]" />
-                <col className="w-[120px]" />
-                {CATEGORIES.map((c) => (
-                  <col className="w-[100px]" key={c.key} />
-                ))}
-                <col className="w-[120px]" />
-                <col className="w-[120px]" />
-                <col className="w-[90px]" />
-                <col className="w-[80px]" />
-              </colgroup>
-              <thead className="bg-secondary/60 sticky top-0 z-10">
-                <tr className="text-xs uppercase tracking-wider text-muted-foreground">
-                  <th className="text-left px-3 py-3 font-semibold sticky left-0 bg-secondary/60 z-20 whitespace-nowrap">
-                    Month
-                  </th>
-                  <th className="text-right px-3 py-3 font-semibold whitespace-nowrap">Income</th>
-                  {CATEGORIES.map((c) => (
-                    <th key={c.key} className="text-right px-2 py-3 font-semibold whitespace-nowrap">
-                      {c.label}
-                    </th>
-                  ))}
-                  <th className="text-right px-3 py-3 font-semibold whitespace-nowrap">Total</th>
-                  <th className="text-right px-3 py-3 font-semibold whitespace-nowrap">Savings</th>
-                  <th className="text-right px-3 py-3 font-semibold whitespace-nowrap">%</th>
-                  <th className="px-2 py-3"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredMonths.map((m, idx) => {
-                  const row = year[m];
-                  const total = rowTotal(row);
-                  const sav = rowSavings(row);
-                  const pct = rowSavingsPct(row);
-                  const isHi = m === hi.month && total > 0;
-                  return (
-                    <MonthRow
-                      key={m}
-                      m={m}
-                      idx={idx}
-                      row={row}
-                      total={total}
-                      sav={sav}
-                      pct={pct}
-                      isHi={isHi}
-                    />
-                  );
-                })}
-
-                <tr className="border-t-2 border-primary/30 bg-primary/5 font-semibold sticky bottom-0 z-30">
-                  <td className="px-3 py-3 sticky left-0 bg-primary/10 whitespace-nowrap">Total Year</td>
-                  <td className="text-right px-3 py-3 tabular-nums whitespace-nowrap">{fmtINR(t.income)}</td>
-                  {CATEGORIES.map((c) => (
-                    <td key={c.key} className="text-right px-2 py-3 tabular-nums whitespace-nowrap">
-                      {fmtINR(t.byCategory[c.key])}
-                    </td>
-                  ))}
-                  <td className="text-right px-3 py-3 tabular-nums whitespace-nowrap">{fmtINR(t.expenses)}</td>
-                  <td
-                    className={`text-right px-3 py-3 tabular-nums ${t.savings >= 0 ? "text-success" : "text-destructive"}`}
+          <div className="w-full overflow-auto rounded-xl border border-border max-h-[72vh] overscroll-contain">            <table className="min-w-[2200px] table-fixed border-collapse w-full text-sm">
+            <colgroup>
+              <col className="w-[200px]" />
+              <col className="w-[120px]" />
+              {categories.map((category) => (
+                <col className="w-[100px]" key={category.id} />
+              ))}
+              <col className="w-[120px]" />
+              <col className="w-[120px]" />
+              <col className="w-[90px]" />
+              <col className="w-[80px]" />
+            </colgroup>
+            <thead className="sticky top-0 z-40 bg-background shadow-sm">
+              <tr className="text-xs uppercase tracking-wider text-muted-foreground">
+                <th className="sticky left-0 z-50 bg-background px-3 py-3 text-left font-semibold whitespace-nowrap">                    Month
+                </th>
+                <th className="text-right px-3 py-3 font-semibold whitespace-nowrap">Income</th>
+                {categories.map((category) => (
+                  <th
+                    key={category.id}
+                    className="text-right px-2 py-3 font-semibold whitespace-nowrap"
                   >
-                    {fmtINR(t.savings)}
+                    {category.name}
+                  </th>
+                ))}
+                <th className="text-right px-3 py-3 font-semibold whitespace-nowrap">Total</th>
+                <th className="text-right px-3 py-3 font-semibold whitespace-nowrap">Savings</th>
+                <th className="text-right px-3 py-3 font-semibold whitespace-nowrap">%</th>
+                <th className="px-2 py-3"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredMonths.map((m, idx) => {
+                const row = monthlySummary[m];
+
+                if (!row) return null;
+
+                const total = row.totalExpenses;
+                const sav = row.savings;
+                const pct = row.savingsPercent;
+
+                const isHi = false;
+
+                return (
+                  <MonthRow
+                    key={m}
+                    m={m}
+                    idx={idx}
+                    row={row}
+                    total={total}
+                    sav={sav}
+                    pct={pct}
+                    isHi={isHi}
+                    categories={categories}
+                    updateIncome={updateIncome}
+                    updateCategory={updateCategory}
+                    updateNotes={updateNotes}
+                  />
+                );
+              })}
+
+              {/* ===================== Average / Month ===================== */}
+
+              <tr className="border-t bg-muted/30">
+                <td className="sticky left-0 bg-muted/30 px-3 py-3 font-medium whitespace-nowrap">
+                  Average / Month
+                </td>
+
+                <td className="text-right px-3 py-3 tabular-nums">
+                  {fmtINR(t.income / 12)}
+                </td>
+
+                {categories.map((category) => (
+                  <td
+                    key={category.id}
+                    className="text-right px-2 py-3 tabular-nums"
+                  >
+                    {fmtINR((t.byCategory[category.id] ?? 0) / 12)}
                   </td>
-                  <td className="text-right px-3 py-3 tabular-nums whitespace-nowrap">{t.pct.toFixed(1)}%</td>
-                  <td />
-                </tr>
-                <tr className="bg-muted/40 text-muted-foreground sticky bottom-12 z-20">
-                  <td className="px-3 py-3 sticky left-0 bg-muted/60 font-medium whitespace-nowrap">Average / Month</td>
-                  <td className="text-right px-3 py-3 tabular-nums whitespace-nowrap">{fmtINR(t.income / 12)}</td>
-                  {CATEGORIES.map((c) => (
-                    <td key={c.key} className="text-right px-2 py-3 tabular-nums whitespace-nowrap">
-                      {fmtINR(t.byCategory[c.key] / 12)}
-                    </td>
-                  ))}
-                  <td className="text-right px-3 py-3 tabular-nums whitespace-nowrap">{fmtINR(t.expenses / 12)}</td>
-                  <td className="text-right px-3 py-3 tabular-nums whitespace-nowrap">{fmtINR(t.savings / 12)}</td>
-                  <td className="text-right px-3 py-3 tabular-nums whitespace-nowrap">{t.pct.toFixed(1)}%</td>
-                  <td />
-                </tr>
-              </tbody>
-            </table>
+                ))}
+
+                <td className="text-right px-3 py-3 tabular-nums">
+                  {fmtINR(t.expenses / 12)}
+                </td>
+
+                <td
+                  className={`text-right px-3 py-3 font-medium tabular-nums ${t.savings >= 0
+                      ? "text-success"
+                      : "text-destructive"
+                    }`}
+                >
+                  {fmtINR(t.savings / 12)}
+                </td>
+
+                <td className="text-right px-3 py-3">
+                  {t.pct.toFixed(1)}%
+                </td>
+
+                <td />
+              </tr>
+
+              {/* ===================== Total Year ===================== */}
+
+              <tr className="sticky bottom-0 z-30 border-t-2 border-primary/30 bg-background shadow-[0_-6px_12px_rgba(0,0,0,0.08)]">
+                <td className="sticky left-0 bg-background px-3 py-4 font-bold whitespace-nowrap">
+                  Total Year
+                </td>
+
+                <td className="text-right px-3 py-4 font-bold tabular-nums">
+                  {fmtINR(t.income)}
+                </td>
+
+                {categories.map((category) => (
+                  <td
+                    key={category.id}
+                    className="text-right px-2 py-4 font-bold tabular-nums"
+                  >
+                    {fmtINR(t.byCategory[category.id] ?? 0)}
+                  </td>
+                ))}
+
+                <td className="text-right px-3 py-4 font-bold tabular-nums">
+                  {fmtINR(t.expenses)}
+                </td>
+
+                <td
+                  className={`text-right px-3 py-4 font-bold tabular-nums ${t.savings >= 0
+                      ? "text-success"
+                      : "text-destructive"
+                    }`}
+                >
+                  {fmtINR(t.savings)}
+                </td>
+
+                <td className="text-right px-3 py-4 font-bold">
+                  {t.pct.toFixed(1)}%
+                </td>
+
+                <td />
+              </tr>
+            </tbody>
+          </table>
           </div>
         </div>
 
@@ -204,11 +441,16 @@ function TablePage() {
           </div>
 
           {filteredMonths.map((m) => {
-            const row = year[m];
-            const total = rowTotal(row);
-            const sav = rowSavings(row);
-            const pct = rowSavingsPct(row);
-            const isHi = m === hi.month && total > 0;
+            const row = monthlySummary[m];
+
+            const total = row.totalExpenses;
+
+            const sav = row.savings;
+
+            const pct = row.savingsPercent;
+
+            const isHi = false;
+
             return (
               <MonthCard
                 key={m}
@@ -218,6 +460,9 @@ function TablePage() {
                 sav={sav}
                 pct={pct}
                 isHi={isHi}
+                categories={categories}
+                updateCategory={updateCategory}
+                updateNotes={updateNotes}
               />
             );
           })}
@@ -243,6 +488,27 @@ function TablePage() {
   );
 }
 
+type MonthCardProps = {
+  m: string;
+  row: MonthlySummaryRow;
+  total: number;
+  sav: number;
+  pct: number;
+  isHi: boolean;
+  categories: Category[];
+
+  updateCategory: (
+    month: string,
+    categoryId: string,
+    amount: number,
+  ) => Promise<void>;
+
+  updateNotes: (
+    month: string,
+    notes: string,
+  ) => Promise<void>;
+};
+
 function MonthCard({
   m,
   row,
@@ -250,14 +516,10 @@ function MonthCard({
   sav,
   pct,
   isHi,
-}: {
-  m: Month;
-  row: ReturnType<typeof useYear>[Month];
-  total: number;
-  sav: number;
-  pct: number;
-  isHi: boolean;
-}) {
+  categories,
+  updateCategory,
+  updateNotes,
+}: MonthCardProps) {
   return (
     <Card className={`card-elevated overflow-hidden ${isHi ? "border-success/30" : ""}`}>
       <div className="flex items-center justify-between gap-3 border-b border-border/70 px-4 py-4">
@@ -293,10 +555,19 @@ function MonthCard({
           </summary>
           <div className="grid gap-3 p-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {CATEGORIES.map((c) => (
-                <div key={c.key} className="rounded-3xl border border-border bg-white/80 p-3">
-                  <div className="text-xs text-muted-foreground">{c.label}</div>
-                  <NumCell value={row[c.key]} onChange={(n) => store.update(m, c.key, n)} />
+              {categories.map((category) => (
+                <div key={category.id} className="rounded-3xl border border-border bg-white/80 p-3">
+                  <div className="text-xs text-muted-foreground">{category.name}</div>
+                  <NumCell
+                    value={row.categories[category.id] ?? 0}
+                    onCommit={(n) =>
+                      updateCategory(
+                        m,
+                        category.id,
+                        n,
+                      )
+                    }
+                  />
                 </div>
               ))}
             </div>
@@ -305,7 +576,12 @@ function MonthCard({
                 <div className="text-xs text-muted-foreground">Notes</div>
                 <Textarea
                   value={row.notes}
-                  onChange={(e) => store.update(m, "notes", e.target.value)}
+                  onBlur={(e) =>
+                    void updateNotes(
+                      m,
+                      e.target.value,
+                    )
+                  }
                   className="mt-2 min-h-[120px] w-full"
                   placeholder="Anything worth remembering about this month…"
                 />
@@ -317,6 +593,32 @@ function MonthCard({
     </Card>
   );
 }
+type MonthlySummaryRow = {
+  income: number;
+  notes: string;
+  totalExpenses: number;
+  savings: number;
+  savingsPercent: number;
+  categories: Record<string, number>;
+};
+
+type MonthRowProps = {
+  m: string;
+  idx: number;
+  row: MonthlySummaryRow;
+  total: number;
+  sav: number;
+  pct: number;
+  isHi: boolean;
+  categories: Category[];
+  updateIncome: (month: string, amount: number) => Promise<void>;
+  updateCategory: (
+    month: string,
+    categoryId: string,
+    amount: number,
+  ) => Promise<void>;
+  updateNotes: (month: string, notes: string) => Promise<void>;
+};
 
 function MonthRow({
   m,
@@ -326,83 +628,82 @@ function MonthRow({
   sav,
   pct,
   isHi,
-}: {
-  m: Month;
-  idx: number;
-  row: ReturnType<typeof useYear>[Month];
-  total: number;
-  sav: number;
-  pct: number;
-  isHi: boolean;
-}) {
+  categories,
+  updateIncome,
+  updateCategory,
+  updateNotes,
+}: MonthRowProps) {
   const [notesOpen, setNotesOpen] = useState(false);
-  const savColor = sav >= 0 ? "text-success" : "text-destructive";
-  const rowBg = isHi ? "bg-warning/10" : "hover:bg-secondary/40";
 
   return (
     <>
-      <tr className={`border-b border-border transition-colors ${rowBg}`}>
-        <td className="px-3 py-2 sticky left-0 z-10 bg-background font-medium whitespace-nowrap">
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground w-5">
-              {String(idx + 1).padStart(2, "0")}
-            </span>
-            {m}
-          </div>
+      <tr className={isHi ? "bg-warning/10" : ""}>
+        <td className="px-3 py-2 font-medium whitespace-nowrap">
+          {idx + 1}. {m}
         </td>
-        <td className="px-2 py-1 whitespace-nowrap">
-          <NumCell value={row.income} onChange={(n) => store.update(m, "income", n)} />
+
+        <td className="px-2 py-2">
+          <NumCell
+            value={row.income}
+            onCommit={(n) => updateIncome(m, n)}
+          />
         </td>
-        {CATEGORIES.map((c) => (
-          <td key={c.key} className="px-1 py-1 whitespace-nowrap">
-            <NumCell value={row[c.key]} onChange={(n) => store.update(m, c.key, n)} />
+
+        {categories.map((category) => (
+          <td key={category.id} className="px-2 py-2">
+            <NumCell
+              value={row.categories[category.id] ?? 0}
+              onCommit={(n) =>
+                updateCategory(m, category.id, n)
+              }
+            />
           </td>
         ))}
-        <td className="text-right px-3 py-2 tabular-nums font-medium whitespace-nowrap">{fmtINR(total)}</td>
-        <td className={`text-right px-3 py-2 tabular-nums font-medium ${savColor} whitespace-nowrap`}>
+
+        <td className="text-right px-3">
+          {fmtINR(total)}
+        </td>
+
+        <td
+          className={`text-right px-3 ${sav >= 0
+            ? "text-success"
+            : "text-destructive"
+            }`}
+        >
           {fmtINR(sav)}
         </td>
-        <td className="text-right px-3 py-2 tabular-nums whitespace-nowrap">
-          <div className="flex flex-col items-end gap-1 min-w-[70px]">
-            <span className={`text-xs font-medium ${savColor}`}>{pct.toFixed(1)}%</span>
-            <Progress value={Math.max(0, Math.min(100, pct))} className="h-1 w-16" />
-          </div>
+
+        <td className="text-right px-3">
+          {pct.toFixed(1)}%
         </td>
-        <td className="px-2 py-2">
-          <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              disabled={idx === 0}
-              onClick={() => store.duplicatePrevious(m)}
-              title="Duplicate previous month"
-            >
-              <Copy className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              onClick={() => setNotesOpen((v) => !v)}
-              title="Notes"
-            >
-              <StickyNote className={`size-3.5 ${row.notes ? "text-primary" : ""}`} />
-            </Button>
-          </div>
+
+        <td className="px-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() =>
+              setNotesOpen(!notesOpen)
+            }
+          >
+            <StickyNote className="size-4" />
+          </Button>
         </td>
       </tr>
+
       {notesOpen && (
-        <tr className="bg-secondary/30">
-          <td colSpan={CATEGORIES.length + 6} className="px-4 py-3">
-            <div className="flex items-center gap-2 mb-2 text-xs font-medium text-muted-foreground">
-              <StickyNote className="size-3.5" /> Notes for {m}
-            </div>
+        <tr>
+          <td
+            colSpan={categories.length + 6}
+            className="p-4"
+          >
             <Textarea
-              value={row.notes}
-              onChange={(e) => store.update(m, "notes", e.target.value)}
-              placeholder="Anything worth remembering about this month…"
-              className="min-h-20 bg-background"
+              defaultValue={row.notes}
+              onBlur={(e) =>
+                updateNotes(
+                  m,
+                  e.target.value,
+                )
+              }
             />
           </td>
         </tr>
@@ -410,3 +711,15 @@ function MonthRow({
     </>
   );
 }
+
+
+
+
+
+
+
+
+
+/////////////////////////////////////////////////
+
+

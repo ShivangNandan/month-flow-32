@@ -1,18 +1,20 @@
 import { Button } from "@/components/ui/button";
 import { useSaveEditorTransaction } from "@/features/transactions";
 import type { TransactionDraft } from "@/features/transactions/components/ledger/transaction-ledger.types";
-import { categoryOptions, emptyDraft } from "@/features/transactions/components/ledger/transaction-ledger.utils";
+import { emptyDraft } from "@/features/transactions/components/ledger/transaction-ledger.utils";
+import { useCategories } from "@/features/categories";
 import { Upload } from "lucide-react";
-import { type ChangeEvent, useRef, useState } from "react";
+import { type ChangeEvent, useMemo, useRef, useState } from "react";
+
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
 
 const HEADER_MAP: Record<string, keyof TransactionDraft> = {
   date: "date",
   amount: "amount",
-  category: "categoryKey",
-  categorykey: "categoryKey",
-  category_name: "categoryKey",
+  category: "categoryId",
+  categoryid: "categoryId",
+  category_name: "categoryId",
   merchant: "merchant",
   notes: "notes",
   tags: "tags",
@@ -21,19 +23,40 @@ const HEADER_MAP: Record<string, keyof TransactionDraft> = {
   paymentmethodname: "paymentMethodName",
 };
 
-function normalizeCategory(value: string) {
+function normalizeCategory(value: string, options: typeof categoryOptions) {
   const key = value.trim();
-  if (!key) return emptyDraft().categoryKey;
-  const match = categoryOptions.find(
+
+  if (!key) return emptyDraft().categoryId;
+
+  const match = options.find(
     (option) => option.key === key || option.label.toLowerCase() === key.toLowerCase(),
   );
-  return match ? match.key : emptyDraft().categoryKey;
+
+  return match ? match.key : emptyDraft().categoryId;
 }
 
 export function ImportExcelButton({ label = "Import Excel" }: { label?: string }) {
   const [loading, setLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const saveTransaction = useSaveEditorTransaction();
+
+  const { data: categories = [] } = useCategories();
+
+  const categoryOptions = useMemo(
+    () => [
+      {
+        key: "__income",
+        label: "Income",
+      },
+      ...categories
+        .filter((c) => c.type === "expense")
+        .map((c) => ({
+          key: c.id,
+          label: c.name,
+        })),
+    ],
+    [categories],
+  );
 
   const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -47,7 +70,11 @@ export function ImportExcelButton({ label = "Import Excel" }: { label?: string }
       if (!sheet) throw new Error("No sheet found in the file.");
 
       const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { header: 1 });
-      const headers = (rows[0] as string[]).map((cell) => String(cell ?? "").trim().toLowerCase());
+      const headers = (rows[0] as string[]).map((cell) =>
+        String(cell ?? "")
+          .trim()
+          .toLowerCase(),
+      );
       const mappedHeaders = headers.map((header) => HEADER_MAP[header] ?? null);
       if (!mappedHeaders.includes("date") || !mappedHeaders.includes("amount")) {
         throw new Error("Spreadsheet must include Date and Amount columns.");
@@ -60,8 +87,8 @@ export function ImportExcelButton({ label = "Import Excel" }: { label?: string }
           const key = mappedHeaders[index];
           if (!key) continue;
           const value = cells[index];
-          if (key === "categoryKey" && typeof value === "string") {
-            draft.categoryKey = normalizeCategory(value);
+          if (key === "categoryId" && typeof value === "string") {
+            draft.categoryId = normalizeCategory(value, categoryOptions);
           } else if (key === "amount") {
             draft.amount = Number(value) || 0;
           } else if (key === "tags" && typeof value === "string") {
@@ -91,7 +118,9 @@ export function ImportExcelButton({ label = "Import Excel" }: { label?: string }
         await saveTransaction.mutateAsync(entry);
       }
 
-      toast.success(`${validEntries.length} expense${validEntries.length === 1 ? "" : "s"} imported`);
+      toast.success(
+        `${validEntries.length} expense${validEntries.length === 1 ? "" : "s"} imported`,
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not import Excel file.");
     } finally {

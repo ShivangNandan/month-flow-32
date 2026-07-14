@@ -1,4 +1,4 @@
-import { CATEGORIES, MONTHS } from "@/lib/expense-store";
+import { MONTHS } from "@/lib/constants/calendar";
 
 import type { Transaction } from "../types/transaction.types";
 import type {
@@ -199,33 +199,45 @@ export const transactionInsightsService = {
       .sort((a, b) => b.amount - a.amount)
       .slice(0, 5)
       .map(toLargestTransaction);
-    const categoryGrowth = CATEGORIES.map<CategoryGrowthInsight>((category) => {
-      const currentAmount = expenseTransactions
-        .filter(
-          (transaction) =>
-            transaction.categoryName === category.label &&
-            monthIndex(transaction.date) === currentIndex,
-        )
-        .reduce((sum, transaction) => sum + transaction.amount, 0);
-      const previousAmount = expenseTransactions
-        .filter(
-          (transaction) =>
-            transaction.categoryName === category.label &&
-            monthIndex(transaction.date) === previousIndex,
-        )
-        .reduce((sum, transaction) => sum + transaction.amount, 0);
-      const change = currentAmount - previousAmount;
-      return {
-        label: category.label,
-        current: currentAmount,
-        previous: previousAmount,
-        change,
-        percent: previousAmount ? (change / previousAmount) * 100 : currentAmount ? 100 : 0,
-      };
-    })
-      .filter((item) => item.current > 0 || item.previous > 0)
-      .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
-      .slice(0, 5);
+   const categoryGrowth = [...new Set(
+  expenseTransactions.map(
+    (transaction) => transaction.categoryName ?? "Uncategorized",
+  ),
+)]
+  .map<CategoryGrowthInsight>((categoryName) => {
+    const currentAmount = expenseTransactions
+      .filter(
+        (transaction) =>
+          (transaction.categoryName ?? "Uncategorized") === categoryName &&
+          monthIndex(transaction.date) === currentIndex,
+      )
+      .reduce((sum, transaction) => sum + transaction.amount, 0);
+
+    const previousAmount = expenseTransactions
+      .filter(
+        (transaction) =>
+          (transaction.categoryName ?? "Uncategorized") === categoryName &&
+          monthIndex(transaction.date) === previousIndex,
+      )
+      .reduce((sum, transaction) => sum + transaction.amount, 0);
+
+    const change = currentAmount - previousAmount;
+
+    return {
+      label: categoryName,
+      current: currentAmount,
+      previous: previousAmount,
+      change,
+      percent:
+        previousAmount > 0
+          ? (change / previousAmount) * 100
+          : currentAmount > 0
+            ? 100
+            : 0,
+    };
+  })
+  .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
+  .slice(0, 5);
     const unusualExpenses: UnusualExpenseInsight[] = expenseTransactions
       .filter((transaction) => unusualThreshold > 0 && transaction.amount > unusualThreshold)
       .sort((a, b) => b.amount - a.amount)

@@ -1,9 +1,9 @@
-import type { TransactionCategoryKey, TransactionEditorInput } from "../../types/transaction.types";
+import type { TransactionEditorInput } from "../../types/transaction.types";
 
 export type TransactionDraft = Omit<TransactionEditorInput, "userId">;
 
 export type LedgerCategoryOption = {
-  key: TransactionCategoryKey;
+  key: string;
   label: string;
 };
 

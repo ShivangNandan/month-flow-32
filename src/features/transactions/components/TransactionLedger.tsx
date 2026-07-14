@@ -1,22 +1,24 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Card } from "@/components/ui/card";
 
 import {
-    useDeleteTransaction,
-    useSaveEditorTransaction,
-    useTransactionClipboard,
-    useTransactionFilters,
-    useTransactionSelection,
-    useTransactions,
-    useUndoStack,
+  useDeleteTransaction,
+  useSaveEditorTransaction,
+  useTransactionClipboard,
+  useTransactionFilters,
+  useTransactionSelection,
+  useTransactions,
+  useUndoStack,
 } from "../hooks";
 import type { Transaction } from "../types/transaction.types";
 import { TransactionLedgerTable } from "./ledger/TransactionLedgerTable";
 import { TransactionLedgerToolbar } from "./ledger/TransactionLedgerToolbar";
 import type { TransactionDraft } from "./ledger/transaction-ledger.types";
 import { CURRENT_YEAR, emptyDraft, toDraft } from "./ledger/transaction-ledger.utils";
+
+import { useCategories } from "@/features/categories";
 
 /**
  * Row-level transaction manager for the monthly spreadsheet page.
@@ -29,6 +31,7 @@ export function TransactionLedger() {
     dateFrom: `${CURRENT_YEAR}-01-01`,
     dateTo: `${CURRENT_YEAR}-12-31`,
   });
+  const { data: categories = [] } = useCategories();
   const saveTransaction = useSaveEditorTransaction();
   const deleteTransaction = useDeleteTransaction();
   const { query, setQuery, visibleTransactions } = useTransactionFilters(transactions);
@@ -41,10 +44,28 @@ export function TransactionLedger() {
     toggleSelected,
   } = useTransactionSelection(transactions, visibleTransactions);
   const { canUndo, latestUndoLabel, pushUndo, runUndo } = useUndoStack();
-  const { handlePaste } = useTransactionClipboard((draft) => saveTransaction.mutateAsync(draft));
 
+  const categoryOptions = useMemo(
+    () => [
+      {
+        key: "__income" as const,
+        label: "Income",
+      },
+      ...categories
+        .filter((category) => category.type === "expense")
+        .map((category) => ({
+          key: category.id,
+          label: category.name,
+        })),
+    ],
+    [categories],
+  );
+
+  const { handlePaste } = useTransactionClipboard((draft) => saveTransaction.mutateAsync(draft), {
+    categoryOptions,
+  });
   async function saveDraft(draft: TransactionDraft, previous?: TransactionDraft) {
-    if (!draft.date || !draft.categoryKey || Number(draft.amount) <= 0) {
+    if (!draft.date || !draft.categoryId || Number(draft.amount) <= 0) {
       toast.error("Enter a date, category, and amount greater than zero.");
       return false;
     }
@@ -140,6 +161,7 @@ export function TransactionLedger() {
         onSelect={toggleSelected}
         onToggleAll={toggleAllVisible}
         onUpdateNewDraft={setNewDraft}
+        categoryOptions={categoryOptions}
       />
     </Card>
   );
