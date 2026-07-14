@@ -7,17 +7,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-import type { Transaction, TransactionCategoryKey } from "../../types/transaction.types";
-import type { TransactionDraft } from "./transaction-ledger.types";
-import {
-    categoryOptions,
-    isSameDraft,
-    tagsToText,
-    textToTags,
-    toDraft,
-} from "./transaction-ledger.utils";
+import type { Transaction } from "../../types/transaction.types";
+import type { LedgerCategoryOption, TransactionDraft } from "./transaction-ledger.types";
+
+import { isSameDraft, tagsToText, textToTags, toDraft } from "./transaction-ledger.utils";
 
 type DraftRowProps = {
+  categoryOptions: LedgerCategoryOption[];
   draft: TransactionDraft;
   isNew?: boolean;
   onChange: (draft: TransactionDraft) => void;
@@ -31,6 +27,7 @@ type TransactionRowProps = {
   onDuplicate: () => Promise<void>;
   onSave: (draft: TransactionDraft, previous: TransactionDraft) => Promise<void>;
   onSelect: () => void;
+  categoryOptions: LedgerCategoryOption[];
 };
 
 /**
@@ -38,7 +35,13 @@ type TransactionRowProps = {
  * Allowed callers: transaction ledger table only.
  * Do not call from routes, services, repositories, or hooks.
  */
-export function DraftRow({ draft, isNew = false, onChange, onSave }: DraftRowProps) {
+export function DraftRow({
+  categoryOptions,
+  draft,
+  isNew = false,
+  onChange,
+  onSave,
+}: DraftRowProps) {
   function update<K extends keyof TransactionDraft>(key: K, value: TransactionDraft[K]) {
     onChange({ ...draft, [key]: value });
   }
@@ -56,9 +59,9 @@ export function DraftRow({ draft, isNew = false, onChange, onSave }: DraftRowPro
     if (!table) return;
 
     const focusable = Array.from(
-      table.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>(
-        "input, select, textarea, button",
-      ),
+      table.querySelectorAll<
+        HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement
+      >("input, select, textarea, button"),
     );
     const idx = focusable.indexOf(el as any);
     const move = (to: number) => {
@@ -114,11 +117,11 @@ export function DraftRow({ draft, isNew = false, onChange, onSave }: DraftRowPro
     }
 
     // Ctrl+D duplicate row
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d") {
-      event.preventDefault();
-      void onDuplicate();
-      return;
-    }
+    // if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d") {
+    //   event.preventDefault();
+    //   void onDuplicate();
+    //   return;
+    // }
   }
 
   return (
@@ -146,8 +149,9 @@ export function DraftRow({ draft, isNew = false, onChange, onSave }: DraftRowPro
       </td>
       <td className="px-2 py-2">
         <CategorySelect
-          value={draft.categoryKey}
-          onChange={(categoryKey) => update("categoryKey", categoryKey)}
+          options={categoryOptions}
+          value={draft.categoryId}
+          onChange={(categoryKey) => update("categoryId", categoryKey)}
           onKeyDown={handleKeyDown}
         />
       </td>
@@ -212,6 +216,7 @@ export function DraftRow({ draft, isNew = false, onChange, onSave }: DraftRowPro
  * Do not call from routes, services, repositories, or hooks.
  */
 export function TransactionRow({
+  categoryOptions,
   selected,
   transaction,
   onDelete,
@@ -244,9 +249,9 @@ export function TransactionRow({
     if (!table) return;
 
     const focusable = Array.from(
-      table.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>(
-        "input, select, textarea, button",
-      ),
+      table.querySelectorAll<
+        HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement
+      >("input, select, textarea, button"),
     );
     const idx = focusable.indexOf(el as any);
     const move = (to: number) => {
@@ -321,9 +326,14 @@ export function TransactionRow({
       </td>
       <td className="px-2 py-2">
         <CategorySelect
-          value={draft.categoryKey}
-          onChange={(categoryKey) => {
-            const nextDraft = { ...draft, categoryKey };
+          options={categoryOptions}
+          value={draft.categoryId}
+          onChange={(categoryId) => {
+            const nextDraft = {
+              ...draft,
+              categoryId,
+            };
+
             setDraft(nextDraft);
             void onSave(nextDraft, originalDraft);
           }}
@@ -389,22 +399,24 @@ export function TransactionRow({
 }
 
 function CategorySelect({
+  options,
   value,
   onChange,
   onKeyDown,
 }: {
-  value: TransactionCategoryKey;
-  onChange: (value: TransactionCategoryKey) => void;
+  options: LedgerCategoryOption[];
+  value: string;
+  onChange: (value: string) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
 }) {
   return (
     <select
       value={value}
-      onChange={(event) => onChange(event.target.value as TransactionCategoryKey)}
+      onChange={(event) => onChange(event.target.value)}
       onKeyDown={onKeyDown}
       className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm"
     >
-      {categoryOptions.map((option) => (
+      {options.map((option) => (
         <option key={option.key} value={option.key}>
           {option.label}
         </option>

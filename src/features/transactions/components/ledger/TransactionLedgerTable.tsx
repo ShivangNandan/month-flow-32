@@ -6,7 +6,10 @@ import type { Transaction } from "../../types/transaction.types";
 import type { TransactionDraft } from "./transaction-ledger.types";
 import { DraftRow, TransactionRow } from "./TransactionLedgerRows";
 
+import type { LedgerCategoryOption } from "./transaction-ledger.types";
+
 type TransactionLedgerTableProps = {
+  categoryOptions: LedgerCategoryOption[];
   allVisibleSelected: boolean;
   isLoading: boolean;
   newDraft: TransactionDraft;
@@ -28,6 +31,7 @@ type TransactionLedgerTableProps = {
  * Do not call from routes, services, repositories, or hooks.
  */
 export function TransactionLedgerTable({
+  categoryOptions,
   allVisibleSelected,
   isLoading,
   newDraft,
@@ -66,7 +70,13 @@ export function TransactionLedgerTable({
           </tr>
         </thead>
         <tbody>
-          <DraftRow draft={newDraft} onChange={onUpdateNewDraft} onSave={onAdd} isNew />
+          <DraftRow
+            categoryOptions={categoryOptions}
+            draft={newDraft}
+            onChange={onUpdateNewDraft}
+            onSave={onAdd}
+            isNew
+          />
           {isLoading && (
             // show skeleton rows to indicate loading
             <>
@@ -107,6 +117,7 @@ export function TransactionLedgerTable({
           {!isLoading &&
             transactions.map((transaction) => (
               <TransactionRow
+                categoryOptions={categoryOptions}
                 key={transaction.id}
                 transaction={transaction}
                 selected={selectedIds.has(transaction.id)}

@@ -9,8 +9,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetClose, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useAuth } from "@/features/auth";
-import { exportExcel, exportPDF, printReport } from "@/lib/expense-export";
-import { store } from "@/lib/expense-store";
+
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   BarChart3,
@@ -137,22 +136,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                     variant="outline"
                     size="sm"
                     className="w-full justify-start gap-3"
-                    onClick={() => {
-                      exportExcel(store.get());
-                      toast.success("Excel exported");
-                    }}
+                    disabled
                   >
                     <Download className="size-4" />
-                    Export
+                    Export (Coming Soon)
                   </Button>
+
                   <Button
                     variant="outline"
                     size="sm"
                     className="w-full justify-start gap-3"
-                    onClick={() => {
-                      if (store.undo()) toast.success("Undone");
-                      else toast.info("Nothing to undo");
-                    }}
+                    disabled
                   >
                     <Undo2 className="size-4" />
                     Undo
@@ -260,28 +254,33 @@ hover:bg-secondary
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onClick={() => {
-                      exportExcel(store.get());
-                      toast.success("Excel exported");
-                    }}
-                  >
-                    <Download className="size-4 mr-2" /> Export Excel
+                  <DropdownMenuItem disabled>
+                    <Download className="size-4 mr-2" />
+                    Export Excel
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => {
-                      exportPDF(store.get());
-                      toast.success("PDF exported");
-                    }}
-                  >
-                    <FileText className="size-4 mr-2" /> Export PDF
+
+                  <DropdownMenuItem disabled>
+                    <FileText className="size-4 mr-2" />
+                    Export PDF
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={printReport}>
+
+                  <DropdownMenuItem
+                    onClick={() => toast.info("Printing will be available in ExpenseFlow V1")}
+                  >
                     <Printer className="size-4 mr-2" /> Print
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
 
+              <Button
+                variant="outline"
+                size="icon"
+                title="Undo"
+                aria-label="Undo"
+                disabled
+              >
+                <Undo2 className="size-4" />
+              </Button>
               <Button
                 variant="outline"
                 size="icon"

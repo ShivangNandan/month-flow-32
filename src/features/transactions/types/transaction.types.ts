@@ -1,4 +1,3 @@
-import type { CategoryKey, YearData } from "@/lib/expense-store";
 
 export type TransactionType = "expense" | "income";
 export type TransactionSource = "manual" | "spreadsheet" | "import" | "recurring" | "migration";
@@ -59,14 +58,33 @@ export type DeleteTransactionInput = {
   userId: string;
 };
 
-export type TransactionCategoryKey = CategoryKey | "__income";
+// export type TransactionCategoryKey = CategoryKey | "__income";
+
+// export type TransactionEditorInput = {
+//   userId: string;
+//   id?: string;
+//   date: string;
+//   amount: number;
+//   categoryKey: TransactionCategoryKey;
+//   paymentMethodName?: string | null;
+//   merchant?: string | null;
+//   notes?: string | null;
+//   receiptUrl?: string | null;
+//   tags?: string[];
+// };
 
 export type TransactionEditorInput = {
   userId: string;
   id?: string;
   date: string;
   amount: number;
-  categoryKey: TransactionCategoryKey;
+
+  /**
+   * "__income" represents an income transaction.
+   * Otherwise this stores the Category.id from Supabase.
+   */
+  categoryId: string | "__income";
+
   paymentMethodName?: string | null;
   merchant?: string | null;
   notes?: string | null;
@@ -83,14 +101,21 @@ export type SetMonthlySummaryCellInput = {
 };
 
 export type SpreadsheetCategoryDefinition = {
-  key: CategoryKey;
+  key: string;
   label: string;
+};
+
+export type SpreadsheetMonthRow = {
+  month: string;
+  income: number;
+  notes: string;
+  categories: Record<string, number>;
 };
 
 export type ReplaceSpreadsheetYearInput = {
   userId: string;
   year: number;
-  data: YearData;
+  data: SpreadsheetMonthRow[];
 };
 
 export type TransactionServiceResult<T> =

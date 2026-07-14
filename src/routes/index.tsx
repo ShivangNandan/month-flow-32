@@ -1,31 +1,31 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
-    ArrowRight,
-    CalendarDays,
-    CreditCard,
-    Percent,
-    PiggyBank,
-    ReceiptText,
-    Store,
-    TrendingDown,
-    TrendingUp,
-    Wallet,
+  ArrowRight,
+  CalendarDays,
+  CreditCard,
+  Percent,
+  PiggyBank,
+  ReceiptText,
+  Store,
+  TrendingDown,
+  TrendingUp,
+  Wallet,
 } from "lucide-react";
 import type { ElementType, ReactNode } from "react";
 import {
-    Bar,
-    BarChart,
-    CartesianGrid,
-    Cell,
-    Legend,
-    Line,
-    LineChart,
-    Pie,
-    PieChart,
-    ResponsiveContainer,
-    Tooltip,
-    XAxis,
-    YAxis,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
 } from "recharts";
 
 import { AppShell } from "@/components/AppShell";
@@ -33,9 +33,12 @@ import { ImportExcelButton } from "@/components/ImportExcelButton";
 import { QuickAddExpenseDialog } from "@/components/QuickAddExpenseDialog";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+
+import { MONTHS } from "@/lib/constants/calendar";
+import { useCategories } from "@/features/categories";
 import { useTransactionInsights } from "@/features/transactions";
-import { CATEGORIES, MONTHS, useYear } from "@/lib/expense-store";
-import { fmtINR, highestExpenseMonth, yearTotals } from "@/lib/expense-utils";
+
+import { fmtINR } from "@/lib/currency";
 
 export const Route = createFileRoute("/")({ component: Dashboard });
 
@@ -151,22 +154,52 @@ function trendText(label: string, value: number, percent: number) {
   return `${label}: ${direction} ${fmtINR(Math.abs(value))} (${Math.abs(percent).toFixed(1)}%)`;
 }
 
-function Dashboard() {
-  const year = useYear();
-  const { insights } = useTransactionInsights();
-  const t = yearTotals(year);
-  const hi = highestExpenseMonth(year);
 
-  const monthlyData = t.monthly.map((m) => ({
-    month: m.month.slice(0, 3),
-    Income: m.income,
-    Expenses: m.expenses,
-    Savings: m.savings,
+function Dashboard() {
+
+  const {
+    insights,
+    monthlySummary,
+  } = useTransactionInsights();;
+
+  const { data: categories = [] } = useCategories();
+
+  const monthlyData = Object.values(monthlySummary).map((row) => ({
+    month: MONTHS.find(
+      (m) => monthlySummary[m] === row,
+    )?.slice(0, 3) ?? "",
+    Income: row.income,
+    Expenses: row.totalExpenses,
+    Savings: row.savings,
   }));
 
-  const pieData = CATEGORIES.map((c) => ({ name: c.label, value: t.byCategory[c.key] })).filter(
-    (d) => d.value > 0,
-  );
+  const totalIncome = insights.totalIncome;
+
+  const totalExpenses = insights.totalExpenses;
+
+  const totalSavings = insights.netSavings;
+
+  const savingsRate = insights.savingsRate;
+
+  const byCategory: Record<string, number> = {};
+
+  categories.forEach((c) => {
+    byCategory[c.id] = 0;
+  });
+
+  Object.values(monthlySummary).forEach((row) => {
+  Object.entries(row.categories).forEach(([id, amount]) => {
+    byCategory[id] =
+      (byCategory[id] ?? 0) + Number(amount);
+  });
+});
+
+  const pieData = categories
+    .map((category) => ({
+      name: category.name,
+      value: byCategory[category.id] ?? 0,
+    }))
+    .filter((row) => row.value > 0);
 
   const tooltipStyle = {
     background: "hsl(var(--card))",
@@ -213,157 +246,156 @@ function Dashboard() {
       {hasTransactions ? (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <StatCard
-          icon={Wallet}
-          label="Total Income"
-          value={fmtINR(t.income)}
-          sub={trendText("Income", insights.incomeTrend.value, insights.incomeTrend.percent)}
-          accent="primary"
-        />
-        <StatCard
-          icon={TrendingDown}
-          label="Total Expenses"
-          value={fmtINR(t.expenses)}
-          sub={trendText("Expenses", insights.expenseTrend.value, insights.expenseTrend.percent)}
-          accent="destructive"
-        />
-        <StatCard
-          icon={PiggyBank}
-          label="Total Savings"
-          value={fmtINR(t.savings)}
-          sub={trendText("Savings", insights.savingsTrend.value, insights.savingsTrend.percent)}
-          accent={t.savings >= 0 ? "success" : "destructive"}
-        />
-        <StatCard
-          icon={Percent}
-          label="Savings Rate"
-          value={`${t.pct.toFixed(1)}%`}
-          sub={`Highest savings: ${insights.highestSavingsMonths[0]?.month ?? "None"}`}
-          accent="success"
-        />
-      </div>
-
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <InsightCard
-          icon={CalendarDays}
-          label="Avg Daily Spend"
-          value={fmtINR(insights.averageDailySpending)}
-          sub={`${insights.expenseTransactionCount} expense transactions`}
-        />
-        <InsightCard
-          icon={ReceiptText}
-          label="Avg Transaction"
-          value={fmtINR(insights.averageTransactionValue)}
-          sub={`${insights.transactionCount} total records`}
-        />
-        <InsightCard
-          icon={Store}
-          label="Top Merchant"
-          value={insights.topMerchants[0]?.label ?? "None"}
-          sub={insights.topMerchants[0] ? fmtINR(insights.topMerchants[0].value) : undefined}
-        />
-        <InsightCard
-          icon={CreditCard}
-          label="Top Payment"
-          value={insights.paymentMethods[0]?.label ?? "None"}
-          sub={
-            insights.paymentMethods[0]
-              ? `${insights.paymentMethods[0].share.toFixed(1)}% of expenses`
-              : undefined
-          }
-        />
-      </div>
-
-      <Card className="card-elevated p-5 mb-6 gradient-hero">
-        <div className="flex items-center justify-between flex-wrap gap-3">
-          <div>
-            <div className="text-sm font-medium text-muted-foreground">
-              Progress toward 30% savings goal
-            </div>
-            <div className="text-2xl font-display font-bold mt-1">
-              {Math.max(0, t.pct).toFixed(1)}%{" "}
-              <span className="text-sm font-normal text-muted-foreground">/ 30%</span>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 text-sm text-success font-medium">
-            <TrendingUp className="size-4" /> Keep it up
-          </div>
-        </div>
-        <Progress value={Math.min(100, Math.max(0, (t.pct / 30) * 100))} className="mt-3 h-2" />
-      </Card>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
-        <ChartCard
-          title="Monthly Income vs Expenses"
-          subtitle="Bar comparison across the year"
-          className="lg:col-span-2"
-        >
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={monthlyData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.9 0.01 240)" vertical={false} />
-              <XAxis dataKey="month" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-              <YAxis
-                tick={{ fontSize: 11 }}
-                axisLine={false}
-                tickLine={false}
-                tickFormatter={(v) => `${v / 1000}k`}
-              />
-              <Tooltip contentStyle={tooltipStyle} formatter={(v) => fmtINR(v as number)} />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Bar dataKey="Income" fill="var(--color-chart-1)" radius={[6, 6, 0, 0]} />
-              <Bar dataKey="Expenses" fill="var(--color-chart-6)" radius={[6, 6, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="Expense Distribution" subtitle="By category, full year">
-          <ResponsiveContainer width="100%" height={300}>
-            <PieChart>
-              <Pie
-                data={pieData}
-                dataKey="value"
-                nameKey="name"
-                innerRadius={55}
-                outerRadius={95}
-                paddingAngle={2}
-              >
-                {pieData.map((_, i) => (
-                  <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip contentStyle={tooltipStyle} formatter={(v) => fmtINR(v as number)} />
-            </PieChart>
-          </ResponsiveContainer>
-        </ChartCard>
-      </div>
-
-      <ChartCard title="Savings Trend" subtitle="How your monthly savings evolve">
-        <ResponsiveContainer width="100%" height={260}>
-          <LineChart data={monthlyData}>
-            <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.9 0.01 240)" vertical={false} />
-            <XAxis dataKey="month" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-            <YAxis
-              tick={{ fontSize: 11 }}
-              axisLine={false}
-              tickLine={false}
-              tickFormatter={(v) => `${v / 1000}k`}
+            <StatCard
+              icon={Wallet}
+              label="Total Income"
+              value={fmtINR(totalIncome)}
+              sub={trendText("Income", insights.incomeTrend.value, insights.incomeTrend.percent)}
+              accent="primary"
             />
-            <Tooltip contentStyle={tooltipStyle} formatter={(v) => fmtINR(v as number)} />
-            <Line
-              type="monotone"
-              dataKey="Savings"
-              stroke="var(--color-chart-2)"
-              strokeWidth={3}
-              dot={{ r: 4, fill: "var(--color-chart-2)" }}
-              activeDot={{ r: 6 }}
+            <StatCard
+              icon={TrendingDown}
+              label="Total Expenses"
+              value={fmtINR(totalExpenses)}
+              sub={trendText("Expenses", insights.expenseTrend.value, insights.expenseTrend.percent)}
+              accent="destructive"
             />
-          </LineChart>
-        </ResponsiveContainer>
-      </ChartCard>
+            <StatCard
+              icon={PiggyBank}
+              label="Total Savings"
+              value={fmtINR(totalSavings)}
+              sub={trendText("Savings", insights.savingsTrend.value, insights.savingsTrend.percent)}
+              accent={totalSavings >= 0 ? "success" : "destructive"} />
+            <StatCard
+              icon={Percent}
+              label="Savings Rate"
+              value={`${savingsRate.toFixed(1)}%`}
+              sub={`Highest savings: ${insights.highestSavingsMonths[0]?.month ?? "None"}`}
+              accent="success"
+            />
+          </div>
 
-      <p className="text-xs text-muted-foreground mt-6 text-center">
-        {MONTHS.length} months - Derived from transaction data - Highest expense month: {hi.month}
-      </p>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            <InsightCard
+              icon={CalendarDays}
+              label="Avg Daily Spend"
+              value={fmtINR(insights.averageDailySpending)}
+              sub={`${insights.expenseTransactionCount} expense transactions`}
+            />
+            <InsightCard
+              icon={ReceiptText}
+              label="Avg Transaction"
+              value={fmtINR(insights.averageTransactionValue)}
+              sub={`${insights.transactionCount} total records`}
+            />
+            <InsightCard
+              icon={Store}
+              label="Top Merchant"
+              value={insights.topMerchants[0]?.label ?? "None"}
+              sub={insights.topMerchants[0] ? fmtINR(insights.topMerchants[0].value) : undefined}
+            />
+            <InsightCard
+              icon={CreditCard}
+              label="Top Payment"
+              value={insights.paymentMethods[0]?.label ?? "None"}
+              sub={
+                insights.paymentMethods[0]
+                  ? `${insights.paymentMethods[0].share.toFixed(1)}% of expenses`
+                  : undefined
+              }
+            />
+          </div>
+
+          <Card className="card-elevated p-5 mb-6 gradient-hero">
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <div>
+                <div className="text-sm font-medium text-muted-foreground">
+                  Progress toward 30% savings goal
+                </div>
+                <div className="text-2xl font-display font-bold mt-1">
+                  {Math.max(0, savingsRate).toFixed(1)}
+                  <span className="text-sm font-normal text-muted-foreground">/ 30%</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 text-sm text-success font-medium">
+                <TrendingUp className="size-4" /> Keep it up
+              </div>
+            </div>
+            <Progress value={Math.min(100, Math.max(0, (savingsRate / 30) * 100))} className="mt-3 h-2" />
+          </Card>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
+            <ChartCard
+              title="Monthly Income vs Expenses"
+              subtitle="Bar comparison across the year"
+              className="lg:col-span-2"
+            >
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart data={monthlyData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.9 0.01 240)" vertical={false} />
+                  <XAxis dataKey="month" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis
+                    tick={{ fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(v) => `${v / 1000}k`}
+                  />
+                  <Tooltip contentStyle={tooltipStyle} formatter={(v) => fmtINR(v as number)} />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Bar dataKey="Income" fill="var(--color-chart-1)" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="Expenses" fill="var(--color-chart-6)" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartCard>
+
+            <ChartCard title="Expense Distribution" subtitle="By category, full year">
+              <ResponsiveContainer width="100%" height={300}>
+                <PieChart>
+                  <Pie
+                    data={pieData}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={55}
+                    outerRadius={95}
+                    paddingAngle={2}
+                  >
+                    {pieData.map((_, i) => (
+                      <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip contentStyle={tooltipStyle} formatter={(v) => fmtINR(v as number)} />
+                </PieChart>
+              </ResponsiveContainer>
+            </ChartCard>
+          </div>
+
+          <ChartCard title="Savings Trend" subtitle="How your monthly savings evolve">
+            <ResponsiveContainer width="100%" height={260}>
+              <LineChart data={monthlyData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.9 0.01 240)" vertical={false} />
+                <XAxis dataKey="month" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+                <YAxis
+                  tick={{ fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                  tickFormatter={(v) => `${v / 1000}k`}
+                />
+                <Tooltip contentStyle={tooltipStyle} formatter={(v) => fmtINR(v as number)} />
+                <Line
+                  type="monotone"
+                  dataKey="Savings"
+                  stroke="var(--color-chart-2)"
+                  strokeWidth={3}
+                  dot={{ r: 4, fill: "var(--color-chart-2)" }}
+                  activeDot={{ r: 6 }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </ChartCard>
+
+          <p className="text-xs text-muted-foreground mt-6 text-center">
+            {MONTHS.length} months • Derived from transaction data
+          </p>
         </>
       ) : null}
     </AppShell>
